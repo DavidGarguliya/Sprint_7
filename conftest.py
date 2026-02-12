@@ -1,39 +1,78 @@
-import pytest  # Фреймворк для тестирования
-from api.courier_api import CourierAPI  # Класс-обёртка над API курьеров
-from utils.generators import generate_courier_payload  # Функция для генерации случайных данных курьера
+import pytest
+import allure
+from api.courier_api import CourierAPI
+from utils.generators import generate_courier_payload
 
 
 @pytest.fixture
 def courier():
     """
-    Фикстура, которая:
-    1. Создаёт курьера с случайными данными.
-    2. Логинит его и получает courier_id.
-    3. Передаёт в тесты кортеж (payload, courier_id).
-    4. После завершения теста удаляет курьера.
+    Фикстура:
+    - создаёт курьера
+    - логинит его
+    - передаёт (payload, courier_id)
+    - удаляет после теста
     """
-    # Генерируем данные для нового курьера
-    payload = generate_courier_payload()
 
-    # Отправляем запрос на создание курьера
-    create_response = CourierAPI.create(payload)
-    # Здесь мы не делаем assert по create_response,
-    # так как сами тесты проверяют разные сценарии.
+    with allure.step("Генерация данных для курьера"):
+        payload = generate_courier_payload()
 
-    # Логинимся под только что созданным курьером
-    login_response = CourierAPI.login(payload)
-    # Достаём id курьера из ответа API
-    courier_id = login_response.json()["id"]
+    with allure.step("Создание курьера через API"):
+        create_response = CourierAPI.create(payload)
 
-    # Передаём тесту данные курьера и его id
-    yield payload, courier_id
+    with allure.step("Логин созданного курьера"):
+        login_response = CourierAPI.login(payload)
+        courier_id = login_response.json()["id"]
 
-    # После выполнения теста удаляем курьера, чтобы не засорять систему
-    CourierAPI.delete(courier_id)
+    with allure.step("Передача курьера в тест"):
+        yield payload, courier_id
+
+    with allure.step("Удаление курьера после теста"):
+        CourierAPI.delete(courier_id)
+
 
 @pytest.fixture
 def courier_cleanup():
-    created_ids = []
-    yield created_ids
-    for courier_id in created_ids:
+    """
+    Фикстура для удаления курьеров,
+    созданных внутри теста.
+    """
+
+    created_payloads = []
+
+    with allure.step("Инициализация списка курьеров для очистки"):
+        pass
+
+    yield created_payloads
+
+    if created_payloads:
+        with allure.step("Очистка созданных курьеров"):
+            for payload in created_payloads:
+
+                with allure.step(f"Логин курьера {payload['login']}"):
+                    login_response = CourierAPI.login({
+                        "login": payload["login"],
+                        "password": payload["password"]
+                    })
+
+                if login_response.status_code == 200:
+                    courier_id = login_response.json().get("id")
+
+                    if courier_id:
+                        with allure.step(f"Удаление курьера id={courier_id}"):
+                            CourierAPI.delete(courier_id)
+
+@pytest.fixture
+def existing_courier():
+
+    payload = generate_courier_payload()
+
+    with allure.step("Создание существующего курьера"):
+        CourierAPI.create(payload)
+
+    yield payload
+
+    with allure.step("Удаление существующего курьера"):
+        login = CourierAPI.login(payload)
+        courier_id = login.json()["id"]
         CourierAPI.delete(courier_id)
